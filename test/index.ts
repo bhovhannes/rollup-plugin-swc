@@ -7,7 +7,12 @@ import { fdir as Fdir } from 'fdir';
 
 import { rollup as rollup2 } from 'rollup2';
 import { rollup as rollup3 } from 'rollup3';
-import { rollup as rollup4 } from 'rollup';
+import { rollup as rollup4 } from 'rollup4';
+import { rollup as rollup5 } from 'rollup';
+
+type RollupImpl = typeof rollup2 | typeof rollup3 | typeof rollup4 | typeof rollup5;
+
+const TS_FILE_PATTERN = /\.ts$/;
 
 import type { Plugin as RollupPlugin, ExternalOption, InputOption, ModuleFormat, RollupOutput } from 'rollup';
 
@@ -37,7 +42,7 @@ function rollupInvriant(v: RollupOutput['output'][number] | undefined | null) {
   return v;
 }
 
-async function build(rollupImpl: typeof rollup2 | typeof rollup3 | typeof rollup4,
+async function build(rollupImpl: RollupImpl,
   options?: PluginOptions,
   {
     input = './index.js',
@@ -74,15 +79,16 @@ async function build(rollupImpl: typeof rollup2 | typeof rollup3 | typeof rollup
     ...(
       !(rollupImpl === rollup2) && { logLevel: 'silent' }
     ),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4 plugin types are not mutually assignable
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4/5 plugin types are not mutually assignable
     plugins: [...otherRollupPlugins, swc(options), ...otherRollupPluginsAfterSwc] as any,
-    external
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4/5 external option types are not mutually assignable
+    external: external as any
   });
   const { output } = await build.generate({ format, name, sourcemap });
   return output;
 }
 
-async function runMinify(rollupImpl: typeof rollup2 | typeof rollup3 | typeof rollup4,
+async function runMinify(rollupImpl: RollupImpl,
   options: JsMinifyOptions,
   {
     input = './index.js',
@@ -101,7 +107,7 @@ async function runMinify(rollupImpl: typeof rollup2 | typeof rollup3 | typeof ro
   }) {
   const build = await rollupImpl({
     input: Array.from(castArray(input), (v) => path.resolve(dir, v)),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4 plugin types are not mutually assignable
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4/5 plugin types are not mutually assignable
     plugins: [...otherRollupPlugins, minify(options)] as any
   });
   const { output } = await build.generate({ format, name, sourcemap });
@@ -109,7 +115,7 @@ async function runMinify(rollupImpl: typeof rollup2 | typeof rollup3 | typeof ro
 }
 
 // Load an es chunk by bundling it to cjs, so its real exports can be checked
-async function expectEsGreet(rollupImpl: typeof rollup2 | typeof rollup3 | typeof rollup4, code: string) {
+async function expectEsGreet(rollupImpl: RollupImpl, code: string) {
   const build = await rollupImpl({
     input: 'chunk',
     plugins: [{
@@ -126,7 +132,7 @@ async function expectEsGreet(rollupImpl: typeof rollup2 | typeof rollup3 | typeo
 }
 
 function tests(
-  rollupImpl: typeof rollup2 | typeof rollup3 | typeof rollup4,
+  rollupImpl: RollupImpl,
   isolateDir: string,
   packageManager: string
 ) {
@@ -439,9 +445,9 @@ function tests(
       }
     ));
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4 output types are not mutually assignable
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4/5 output types are not mutually assignable
     expect(rollupInvriant(output.find(i => i.fileName === 'client.js') as any).code).toMatchSnapshot(this);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4 output types are not mutually assignable
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rollup 2/3/4/5 output types are not mutually assignable
     expect(rollupInvriant(output.find(i => i.fileName === 'server.js') as any).code).toMatchSnapshot(this);
   });
 
@@ -473,6 +479,20 @@ function tests(
       { input: './index.ts', dir }
     ))[0].code).toMatchSnapshot(this);
   });
+  // Rollup 2 and 3 can't parse the `with` keyword of import attributes
+  if (rollupImpl !== rollup2 && rollupImpl !== rollup3) {
+    // Rollup 5 encodes import attributes in the module id, e.g. `/add.ts?attributes=...`
+    it('import attributes', async function () {
+      const dir = await fixture('import-attributes');
+      // Only transform .ts files, so that swc doesn't strip the import attributes from index.js
+      expect((await build(
+        rollupImpl,
+        { include: TS_FILE_PATTERN, tsconfig: false },
+        { dir }
+      ))[0].code).toMatchSnapshot(this);
+    });
+  }
+
   it('detect legacy decorator for typescript5', async function () {
     const dir = await fixture('legacy-decorators');
     expect((await build(
@@ -501,6 +521,11 @@ describe('rollup-plugin-swc3', () => {
   describe('swc (rollup 4)', () => {
     const isolateDir = path.join(ramDiskPath, 'rollup4');
     tests(rollup4, isolateDir, packageManager);
+  });
+
+  describe('swc (rollup 5)', () => {
+    const isolateDir = path.join(ramDiskPath, 'rollup5');
+    tests(rollup5, isolateDir, packageManager);
   });
 
   after((done) => {

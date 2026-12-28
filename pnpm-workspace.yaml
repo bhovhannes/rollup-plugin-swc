@@ -4,7 +4,7 @@ allowBuilds:
   unrs-resolver: true
 
 catalog:
-  rollup: ^4.68.8
+  rollup: ^5.2.1
 
 onlyBuiltDependencies:
   - '@swc/core'

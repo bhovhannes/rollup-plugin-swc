@@ -107,20 +107,24 @@ export function swc(options: PluginOptions = {}): RollupPlugin {
   return {
     name: 'swc',
 
-    async resolveId(importee, importer) {
+    async resolveId(importee, importer, resolveOptions?: { importerRawId?: string }) {
+      // Rollup 5 encodes the import attributes of the importer in its id (e.g. `/a.ts?attributes=...`),
+      // `importerRawId` is the importer's id without them. Older Rollup versions don't provide it.
+      const importerPath = resolveOptions?.importerRawId ?? importer;
+
       if (
         // ignore IDs with null character, these belong to other plugins
         importee[0] === '\0'
         // If the importer (the module that is importing the importee) should not be handled by this plugin,
         // we skip the resolution to avoid the issue like https://github.com/SukkaW/rollup-plugin-swc/issues/58
-        || !filter(importer)
+        || !filter(importerPath)
       ) {
         return null;
       }
 
-      if (importer && importee[0] === '.') {
+      if (importerPath && importee[0] === '.') {
         const resolved = resolve(
-          importer ? dirname(importer) : process.cwd(),
+          importerPath ? dirname(importerPath) : process.cwd(),
           importee
         );
 
@@ -133,7 +137,11 @@ export function swc(options: PluginOptions = {}): RollupPlugin {
       }
     },
 
-    async transform(code: string, id: string) {
+    async transform(code: string, moduleId: string, transformOptions?: { rawId?: string }) {
+      // Rollup 5 encodes import attributes in the module id (e.g. `/a.ts?attributes=...`), which breaks
+      // the filter and `extname`, `rawId` is the id without them. Older Rollup versions don't provide it.
+      const id = transformOptions?.rawId ?? moduleId;
+
       if (!filter(id)) {
         return null;
       }
